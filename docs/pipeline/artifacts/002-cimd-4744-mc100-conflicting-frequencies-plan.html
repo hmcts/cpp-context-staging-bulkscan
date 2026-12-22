@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-22 project=CIMD-4744 kind=report version=2 -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CIMD-4744 Issue 2 — MC100 with conflicting pay frequencies: implementation plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#5f857b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:940px;margin:0 auto;padding:44px 24px 110px}
+  .mono{font-family:'JetBrains Mono',monospace}
+
+  header{margin-bottom:40px}
+  .kicker{font:700 11px/1 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  .sub{color:var(--muted);max-width:64ch}
+
+  /* overall progress bar */
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));
+    box-shadow:0 0 14px rgba(47,230,182,.5);animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,42%)}}
+
+  /* phase timeline (HERO COMPONENT) */
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-child::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.done>.pin{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+  .phase.active>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15);animation:beat 2s infinite}
+  @keyframes beat{50%{box-shadow:0 0 0 8px rgba(47,230,182,.05)}}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.active .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.d{color:var(--done)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)}
+  .ph-desc{color:var(--txt);font-size:14px;margin-bottom:14px}
+
+  /* task checklist */
+  ul.tasks{list-style:none;margin:6px 0 14px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:6px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:2px;position:relative}
+  ul.tasks li.x .box{background:var(--teal);border-color:var(--teal)}
+  ul.tasks li.x .box::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;color:var(--bg);font-size:12px;font-weight:800}
+  ul.tasks li.x{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--teal-dim)}
+  ul.tasks li.doing .box{border-color:var(--teal);box-shadow:0 0 0 3px rgba(47,230,182,.12)}
+
+  /* gantt-style effort bars */
+  .gantt{margin-top:14px;border-top:1px dashed var(--edge);padding-top:14px}
+  .gantt .row{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:14px;margin:7px 0;font-size:12.5px}
+  .gantt .lbl{color:var(--muted);font-family:'JetBrains Mono',monospace;text-align:right}
+  .gantt .bar{height:18px;border-radius:5px;background:linear-gradient(90deg,var(--teal-dim),var(--cyan));
+    display:flex;align-items:center;padding:0 8px;font:600 11px 'JetBrains Mono',monospace;color:var(--bg)}
+  .gantt .bar.warn{background:linear-gradient(90deg,#8a6a1f,var(--gold))}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:8px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:1px}
+</style>
+<style>
+  code{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--txt-hi);background:var(--panel-2);padding:1px 5px;border-radius:4px}
+  .note{background:var(--panel);border:1px solid var(--edge);border-left:3px solid var(--gold);border-radius:10px;padding:14px 18px;margin:0 0 28px;font-size:14px}
+  .note h2{font-size:14px;color:var(--txt-hi);margin-bottom:6px}
+  .note ul{margin-left:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Implementation Plan · CIMD-4744 · Issue 2</div>
+    <h1>MC100 with more than one pay frequency ticked</h1>
+    <p class="sub">When an MC100 has more than one pay frequency ticked, <code>DefendantFinancialMeansDelegate</code> keeps the last ticked box (yearly beats monthly, monthly beats fortnightly, fortnightly beats weekly) and records that income in SJP without review. A wrong frequency changes the fine. This change stops using the form's income in that case and sends the form to the CTSC queue. Only cpp-context-staging-bulkscan changes.</p>
+    <div class="overall" style="--w:89%">
+      <div class="top"><span>Overall progress</span><b>89% · 8 of 9 tasks · commits pending the IT rerun</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+  </header>
+
+  <div class="note">
+    <h2>Decisions this plan follows (product owner)</h2>
+    <ul>
+      <li><b>Conflicting frequencies (spike decision 3):</b> do not take the income from the form, and send the form to the CTSC queue (<code>FOLLOW_UP</code>).</li>
+      <li><b>Other means data (PO, option 1, 2026-12-22):</b> still apply employment, employer, benefits and NI number from the form. SJP requires an income on every update, so the case keeps its existing income, or <b>£0 weekly</b> is recorded if it has none, until CTSC corrects it. This is the existing behaviour for "a pay frequency ticked and No income".</li>
+      <li><b>Out of scope:</b> gaps A–E from the spike.</li>
+    </ul>
+  </div>
+
+  <div class="phase done">
+    <div class="pin">1</div>
+    <div class="card">
+      <div class="ph-head"><h3>Delegate (TDD)</h3><span class="tag d">Done</span><span class="tag t mono">0.5d</span></div>
+      <div class="ph-desc">No schema, event or processor change. <code>DefendantFinancialMeansUpdated</code> with no income amount already makes the processor keep SJP's income or send £0 weekly, and <code>ScanDocumentFollowedUp</code> already moves the document to <code>FOLLOW_UP</code>.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>Failing unit tests in <code>DefendantFinancialMeansDelegateTest</code>: two frequencies ticked with a positive income gives a follow-up and no income amount; other means data (employment, NI number) is still in the event.</li>
+        <li class="x"><span class="box"></span>Failing unit test: two frequencies ticked together with "No income" gives a follow-up and no income (today it records £0 yearly without review).</li>
+        <li class="x"><span class="box"></span>Regression: exactly one frequency still records that income, with no follow-up (existing tests).</li>
+        <li class="x"><span class="box"></span><code>DefendantFinancialMeansDelegate.processValidIncomeDetails</code>: when more than one frequency is ticked, set no income and return follow-up required, before the existing checks.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase done">
+    <div class="pin">2</div>
+    <div class="card">
+      <div class="ph-head"><h3>Integration test and verification</h3><span class="tag t mono">0.5d</span></div>
+      <div class="ph-desc">Run with <code>mvn clean &amp;&amp; ./runIntegrationTests.sh</code> on cpp-developers-docker java-17, checking the Failsafe counts.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>New fixture: an MC100 envelope with weekly and monthly ticked and a positive average income. Synthetic data only.</li>
+        <li class="x"><span class="box"></span>IT: the document ends up <code>FOLLOW_UP</code>, and <code>sjp.update-all-financial-means</code> carries SJP's existing income (stubbed as monthly), not the form's.</li>
+        <li class="x"><span class="box"></span>Full <code>mvn clean install</code> and the full IT suite green.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase done">
+    <div class="pin">3</div>
+    <div class="card">
+      <div class="ph-head"><h3>Review loop and commits</h3><span class="tag t mono">0.5d</span><span class="tag o mono">human gate</span></div>
+      <div class="ph-desc">Agents report and the primary agent fixes. Two commits on <code>dev/CIMD-4744</code>: failing tests first, then the fix.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span><code>code-reviewer</code>: PASS (two minor points and two nits). Fixed in v2: missing frequency boxes no longer crash the income step, and a new test pins the case of several frequencies with no income amount. No schema changes, so no spec-validator run is needed.</li>
+        <li><span class="box"></span>Commit tests, then the fix.</li>
+      </ul>
+      <span class="milestone">SIT check: an MC100 with two frequencies ticked appears in the CTSC queue and the income in SJP is unchanged.</span>
+    </div>
+  </div>
+
+  <div class="note">
+    <h2>Risks</h2>
+    <ul>
+      <li><b>£0 weekly when no income exists:</b> accepted by the PO (option 1). CTSC corrects it from the queue.</li>
+      <li><b>OCR noise:</b> a stray tick on a second frequency now always sends the form for review. This is intended, but it may raise CTSC queue volume.</li>
+      <li><b>Left for a separate ticket (existing bug):</b> <code>getValidEmploymentStatus</code> also crashes if an employment box is missing (null) on the form.</li>
+      <li><b>Two frequencies with "No income":</b> today this records £0 yearly without review; after the change it goes to the CTSC queue. This is stricter and consistent with the PO decision.</li>
+    </ul>
+  </div>
+
+  <footer>CIMD-4744 · ISSUE 2 · IMPLEMENTATION PLAN v2 · CPP-CONTEXT-STAGING-BULKSCAN ONLY</footer>
+</div>
+</body>
+</html>
