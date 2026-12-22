@@ -1,7 +1,7 @@
 package uk.gov.moj.cpp.stagingbulkscan.event.service;
 
 
-import static java.util.Optional.of;
+import static java.lang.String.format;
 import static java.util.Optional.ofNullable;
 import static java.util.UUID.fromString;
 import static uk.gov.justice.json.schemas.domains.sjp.command.PleaType.GUILTY;
@@ -64,6 +64,10 @@ public class SJPService {
     private Sender sender;
 
     private static final String CASE_ID = "caseId";
+    private static final String DEFENDANT = "defendant";
+    private static final String PERSONAL_DETAILS = "personalDetails";
+    private static final String LEGAL_ENTITY_DETAILS = "legalEntityDetails";
+    private static final String LEGAL_ENTITY_NAME = "legalEntityName";
 
     public JsonObject getCaseDetails(final String caseUrn, final JsonEnvelope envelope) {
         final JsonObject payload = createObjectBuilder().add("urn", caseUrn).build();
@@ -84,40 +88,89 @@ public class SJPService {
         final JsonObject caseDetails = getCaseDetails(caseUrn, envelope);
         final JsonObject caseDetailsPayload = getFullCaseDetails(UUID.fromString(caseDetails.getString("id")), envelope);
 
-        final JsonObject defendantPayload = caseDetailsPayload.getJsonObject("defendant");
-        final JsonObject personalDetailsPayload = defendantPayload.getJsonObject("personalDetails");
-        final JsonObject addressPayload = personalDetailsPayload.getJsonObject("address");
-        final JsonObject contactDetailsPayload = personalDetailsPayload.getJsonObject("contactDetails");
+        final JsonObject defendantPayload = caseDetailsPayload.getJsonObject(DEFENDANT);
 
-        final Address defendantAddress = of(converter.convert(addressPayload, Address.class)).orElse(null);
-        final ContactDetails contactDetails = of(converter.convert(contactDetailsPayload, ContactDetails.class)).orElse(null);
-        final Title title = Title.valueFor(personalDetailsPayload.getString("title", null)).orElse(null);
-        final Gender gender = Gender.valueFor(personalDetailsPayload.getString("gender")).orElse(null);
-
-        final String email = of(contactDetails).map(ContactDetails::getEmail).orElse(null);
-
-        final Defendant.Builder defendantBuilder = Defendant.defendant();
-        defendantBuilder
+        final Defendant.Builder defendantBuilder = Defendant.defendant()
                 .withCaseId(fromString(caseDetailsPayload.getString("id")))
                 .withId(fromString(defendantPayload.getString("id")))
-                .withTitle(title)
-                .withFirstName(personalDetailsPayload.getString("firstName"))
-                .withLastName(personalDetailsPayload.getString("lastName"))
-                .withDateOfBirth(personalDetailsPayload.getString("dateOfBirth", null))
-                .withGender(gender)
-                .withEmail(email)
-                .withAddress(defendantAddress)
-                .withContactDetails(contactDetails)
                 .withScanEnvelopeId(envelopeId)
                 .withScanDocumentId(scanDocumentId)
-                .withNationalInsuranceNumber(personalDetailsPayload.getString("nationalInsuranceNumber", null))
-                .withDriverNumber(personalDetailsPayload.getString("driverNumber", null))
                 .withPlea(buildPlea(defendantPayload.getJsonArray("offences"),
                         defendantPayload.getJsonObject("interpreter"),
                         defendantPayload.getBoolean("speakWelsh", false),
                         defendantPayload.getJsonObject("disabilityNeeds")));
 
+        final Optional<JsonObject> personalDetailsPayload = getOptionalJsonObject(defendantPayload, PERSONAL_DETAILS);
+        if (personalDetailsPayload.isPresent()) {
+            withPersonalDetails(defendantBuilder, personalDetailsPayload.get());
+        } else {
+            final JsonObject legalEntityDetailsPayload = getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS)
+                    .orElseThrow(() -> new IllegalStateException(format(
+                            "SJP defendant %s on case %s has neither personalDetails nor legalEntityDetails",
+                            defendantPayload.getString("id"), caseDetailsPayload.getString("id"))));
+            if (!legalEntityDetailsPayload.containsKey(LEGAL_ENTITY_NAME) || legalEntityDetailsPayload.isNull(LEGAL_ENTITY_NAME)) {
+                // SJP rejects a company update without legalEntityName, so fail here with a clear cause
+                throw new IllegalStateException(format("SJP defendant %s on case %s has legalEntityDetails without legalEntityName",
+                        defendantPayload.getString("id"), caseDetailsPayload.getString("id")));
+            }
+            withLegalEntityDetails(defendantBuilder, legalEntityDetailsPayload);
+        }
+
         return defendantBuilder.build();
+    }
+
+    /**
+     * SJP returns a company defendant with legalEntityDetails and no personalDetails.
+     */
+    public static boolean isLegalEntityDefendant(final JsonObject defendantPayload) {
+        return !getOptionalJsonObject(defendantPayload, PERSONAL_DETAILS).isPresent()
+                && getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS).isPresent();
+    }
+
+    private void withPersonalDetails(final Defendant.Builder defendantBuilder, final JsonObject personalDetailsPayload) {
+        final ContactDetails contactDetails = toContactDetails(personalDetailsPayload);
+
+        defendantBuilder
+                .withTitle(Title.valueFor(personalDetailsPayload.getString("title", null)).orElse(null))
+                .withFirstName(personalDetailsPayload.getString("firstName"))
+                .withLastName(personalDetailsPayload.getString("lastName"))
+                .withDateOfBirth(personalDetailsPayload.getString("dateOfBirth", null))
+                .withGender(Gender.valueFor(personalDetailsPayload.getString("gender")).orElse(null))
+                .withEmail(contactDetails.getEmail())
+                .withAddress(toAddress(personalDetailsPayload))
+                .withContactDetails(contactDetails)
+                .withNationalInsuranceNumber(personalDetailsPayload.getString("nationalInsuranceNumber", null))
+                .withDriverNumber(personalDetailsPayload.getString("driverNumber", null));
+    }
+
+    // Name and address are passed back unchanged: SJP raises a pending change request for any difference.
+    private void withLegalEntityDetails(final Defendant.Builder defendantBuilder, final JsonObject legalEntityDetailsPayload) {
+        final ContactDetails contactDetails = toContactDetails(legalEntityDetailsPayload);
+
+        defendantBuilder
+                .withLegalEntityName(legalEntityDetailsPayload.getString(LEGAL_ENTITY_NAME))
+                .withEmail(contactDetails.getEmail())
+                .withAddress(toAddress(legalEntityDetailsPayload))
+                .withContactDetails(contactDetails);
+    }
+
+    private Address toAddress(final JsonObject detailsPayload) {
+        return getOptionalJsonObject(detailsPayload, "address")
+                .map(address -> converter.convert(address, Address.class))
+                .orElse(null);
+    }
+
+    private ContactDetails toContactDetails(final JsonObject detailsPayload) {
+        return getOptionalJsonObject(detailsPayload, "contactDetails")
+                .map(contactDetails -> converter.convert(contactDetails, ContactDetails.class))
+                .orElseGet(() -> ContactDetails.contactDetails().build());
+    }
+
+    private static Optional<JsonObject> getOptionalJsonObject(final JsonObject parent, final String key) {
+        final JsonValue value = parent.get(key);
+        return value != null && value.getValueType() == JsonValue.ValueType.OBJECT
+                ? Optional.of((JsonObject) value)
+                : Optional.empty();
     }
 
     private uk.gov.justice.stagingbulkscan.domain.Plea buildPlea(final JsonArray offences, final JsonObject interpreter, final boolean speakWelsh, final JsonObject disabilityNeeds) {

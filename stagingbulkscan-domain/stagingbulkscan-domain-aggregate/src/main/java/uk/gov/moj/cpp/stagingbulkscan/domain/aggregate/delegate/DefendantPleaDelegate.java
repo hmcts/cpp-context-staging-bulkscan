@@ -69,6 +69,10 @@ public class DefendantPleaDelegate implements Serializable {
 
         final UUID scanEnvelopeId = this.stagingBulkScanAggregateMemento.getScanEnvelope().getScanEnvelopeId();
 
+        // SJP may hold no contact details, which is optional for a company defendant
+        final ContactDetails existingContactDetails = ofNullable(defendantDetails.getContactDetails())
+                .orElseGet(() -> ContactDetails.contactDetails().build());
+
         if (!pleaInfo.getDetailsCorrect()) {
             final ScanDocumentFollowedUp scanDocumentFollowedUp = new ScanDocumentFollowedUp(scanEnvelopeId, scanDocumentId, actionedBy, now(UTC));
             streamBuilder.add(scanDocumentFollowedUp);
@@ -77,14 +81,14 @@ public class DefendantPleaDelegate implements Serializable {
         final DefendantDetailsRequestValidator defendantDetailsRequestValidator = new DefendantDetailsRequestValidator(
                 defendantDetails.getEmail(),
                 pleaInfo.getEmailAddress(),
-                defendantDetails.getContactDetails().getMobile(),
+                existingContactDetails.getMobile(),
                 pleaInfo.getContactNumber(),
                 defendantDetails.getDriverNumber(),
                 pleaInfo.getDrivingLicenceNumber());
 
 
         if (defendantDetailsRequestValidator.isDefendantDetailsUpdated()) {
-            streamBuilder.add(createDefendantDetailsUpdated(defendantDetailsRequestValidator.getEmail(), defendantDetailsRequestValidator.getPhoneNumber(), defendantDetails, defendantDetailsRequestValidator.getDrivingLicenseNumber()));
+            streamBuilder.add(createDefendantDetailsUpdated(defendantDetailsRequestValidator.getEmail(), defendantDetailsRequestValidator.getPhoneNumber(), defendantDetails, existingContactDetails, defendantDetailsRequestValidator.getDrivingLicenseNumber()));
 
         }
         if (!defendantDetailsRequestValidator.isDrivingLicenseNumberValid() || defendantDetailsRequestValidator.isDrivingLicenseNumberMismatch()) {
@@ -143,13 +147,14 @@ public class DefendantPleaDelegate implements Serializable {
         return whitespaceRemovedTitle.length() <=MAX_OFFENCE_TITLE_LENGTH ? whitespaceRemovedTitle : whitespaceRemovedTitle.substring(0, MAX_OFFENCE_TITLE_LENGTH);
     }
 
-    private DefendantDetailsUpdated createDefendantDetailsUpdated(final String email, final String mobileNumber, final Defendant defendantDetails, final String drivingLicenseNumber) {
+    private DefendantDetailsUpdated createDefendantDetailsUpdated(final String email, final String mobileNumber, final Defendant defendantDetails,
+                                                                  final ContactDetails existingContactDetails, final String drivingLicenseNumber) {
 
         final ContactDetails contactDetails = new ContactDetails(
-                defendantDetails.getContactDetails().getBusiness(),
-                defendantDetails.getContactDetails().getEmail(),
-                defendantDetails.getContactDetails().getEmail2(),
-                defendantDetails.getContactDetails().getHome(),
+                existingContactDetails.getBusiness(),
+                existingContactDetails.getEmail(),
+                existingContactDetails.getEmail2(),
+                existingContactDetails.getHome(),
                 mobileNumber);
 
         return new DefendantDetailsUpdated(
@@ -167,7 +172,7 @@ public class DefendantPleaDelegate implements Serializable {
                 contactDetails,
                 defendantDetails.getAddress(),
                 drivingLicenseNumber,
-                null
+                defendantDetails.getLegalEntityName()
         );
     }
 }

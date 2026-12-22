@@ -9,6 +9,7 @@ import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 import static uk.gov.moj.cpp.stagingbulkscan.event.ProcessorUtil.fixPostCodeSpacing;
 import static uk.gov.moj.cpp.stagingbulkscan.event.ProcessorUtil.isUkGovPostCodeValidWithSpace;
+import static uk.gov.moj.cpp.stagingbulkscan.event.service.SJPService.isLegalEntityDefendant;
 
 import uk.gov.justice.services.common.converter.JsonObjectToObjectConverter;
 import uk.gov.justice.services.core.annotation.Handles;
@@ -82,6 +83,14 @@ public class UpdateDefendantFinancialMeansProcessor {
             final UUID scanDocumentId = fromString(jsonObject.getString(FIELD_SCAN_DOCUMENT_ID));
 
             final UUID defendantId = fromString(caseDetails.getJsonObject(FIELD_DEFENDANT).getString(FIELD_ID));
+
+            if (isLegalEntityDefendant(caseDetails.getJsonObject(FIELD_DEFENDANT))) {
+                // The bulk scan supplier does not extract company means, so the MC100 is attached but SJP is not updated
+                LOGGER.info("Financial means update skipped for company defendant {} on case {}, scan document {}",
+                        defendantId, caseId, scanDocumentId);
+                return;
+            }
+
             final String defendantNiNumber = caseDetails.getJsonObject(FIELD_DEFENDANT).getJsonObject(FIELD_PERSONAL_DETAILS).containsKey(FIELD_NI_NUMBER) ?
                     caseDetails.getJsonObject(FIELD_DEFENDANT).getJsonObject(FIELD_PERSONAL_DETAILS).getString(FIELD_NI_NUMBER) : null;
 
