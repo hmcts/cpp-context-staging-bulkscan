@@ -16,6 +16,7 @@ import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopePaylo
 import static uk.gov.justice.services.test.utils.core.random.RandomGenerator.STRING;
 import static uk.gov.justice.stagingbulkscan.domain.DocumentStatus.FOLLOW_UP;
 import static uk.gov.justice.stagingbulkscan.domain.DocumentStatus.PENDING;
+import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifyNoFinancialMeansOrNiNumberCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifySetDefendantCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifySetPleaCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.utils.CommandUtil.actionScanDocument;
@@ -795,6 +796,96 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
         queryAndValidateFinancialMeansDocumentForFollowup(scanDocument.getScanEnvelopeId(), scanDocument.getId(), documentFileName);
     }
 
+    /*
+     * Regression guard for the outcome agreed for a company MC100: attached, AUTO_ACTIONED, no SJP update.
+     * It cannot tell the fix from the old crash (which also sent nothing to SJP); the skip itself is proven by
+     * UpdateDefendantFinancialMeansProcessorTest.
+     */
+    @Test
+    public void companyMc100_shouldBeAutoActionedWithoutSjpFinancialMeansUpdate() {
+        final String documentFileName = STRING.next();
+        final UUID companyCaseId = randomUUID();
+        final UUID companyDefendantId = randomUUID();
+
+        final ScanDocument scanDocument = mockDefendantFinancialMeansRequest("stub-data/stagingbulkscan.scan-envelope-with-financial-means.json",
+                documentFileName, "stub-data/sjp.query.case-details-company.json", companyCaseId, companyDefendantId);
+
+        queryAndValidateFinancialMeansDocument(scanDocument.getScanEnvelopeId(), scanDocument.getId(), documentFileName);
+        verifyNoFinancialMeansOrNiNumberCommandInvoked(companyCaseId, companyDefendantId);
+    }
+
+    @Test
+    public void handleCompanyDefendantPleaUpdate() {
+        final UUID submissionId = randomUUID();
+        final UUID scanEnvelopeId = randomUUID();
+        final UUID scanDocumentId = randomUUID();
+        final UUID companyCaseId = randomUUID();
+        final UUID companyDefendantId = randomUUID();
+        final String caseUrn = "12295672";
+        final String documentFileName = STRING.next();
+
+        final JsonObject companyCasePayload = getFileContentAsJson("stub-data/sjp.query.case-details-company.json", ImmutableMap.<String, Object>builder()
+                .put("caseUrn", caseUrn)
+                .put("caseId", companyCaseId)
+                .put("defendantId", companyDefendantId)
+                .put("offenceId", offenceId)
+                .build());
+
+        SjpServiceStub.stubSjpQueryByUrn(companyCasePayload, caseUrn);
+        SjpServiceStub.stubSjpQueryByCaseId(companyCasePayload, companyCaseId);
+        SjpServiceStub.registerCaseResults(companyCaseId, offenceId, offenceId_1, "NO_VERDICT", "NO_VERDICT");
+        SjpServiceStub.stubSjpSetDefendantCommand(companyCaseId, companyDefendantId);
+        SjpServiceStub.stubSjpSetPleaCommand(companyCaseId);
+
+        final JsonObject registerEnvelopePayload = getFileContentAsJson("stub-data/scan-envelope-with-single-offence-plea-document-company.json", ImmutableMap.<String, Object>builder()
+                .put("scanEnvelopeId", scanEnvelopeId)
+                .put("scanDocumentId", scanDocumentId)
+                .put("documentFileName", documentFileName)
+                .put("dateTime", ZonedDateTime.now(ZoneOffset.UTC).toString())
+                .put("wishToComeToCourt", false)
+                .build());
+
+        registerScanEnvelope(registerEnvelopePayload);
+        final ScanDocument scanDocument = fetchPendingScanDocumentsContains(documentFileName).getScanDocuments().stream()
+                .filter(document -> document.getDocumentFileName().equalsIgnoreCase(documentFileName))
+                .findFirst()
+                .get();
+        stubIdMapperReturningExistingAssociation(submissionId, constructDocumentReference(scanDocument.getScanEnvelopeId(), scanDocument.getId()));
+
+        final JmsMessageConsumerClient privateEventConsumer = newPrivateJmsMessageConsumerClientProvider(STAGING_BULK_SCAN)
+                .withEventNames("stagingbulkscan.events.document-auto-actioned")
+                .getMessageConsumerClient();
+        final JmsMessageConsumerClient publicEventConsumer = newPublicJmsMessageConsumerClientProvider()
+                .withEventNames(PUBLIC_SJP_DOCUMENT_ADDED_EVENT)
+                .getMessageConsumerClient();
+
+        addSjpCaseMaterialEvent(submissionId);
+
+        assertThat(publicEventConsumer.retrieveMessage().isPresent(), is(true));
+        assertThat(privateEventConsumer.retrieveMessage().isPresent(), is(true));
+
+        // Company name and address go back exactly as SJP holds them; only the contact details from the plea form change
+        final Predicate<JSONObject> companyDetailsPredicate = payload -> payload.getString("legalEntityName").equals("Example Trading Ltd")
+                && payload.getJSONObject("address").getString("address1").equals("1 Company Street")
+                && payload.getJSONObject("address").getString("address2").equals("Business Park")
+                && payload.getJSONObject("address").getString("address3").equals("Example Town")
+                && payload.getJSONObject("address").getString("postcode").equals("AB1 2CD")
+                && payload.getJSONObject("contactNumber").getString("mobile").equals("07901111111")
+                && !payload.has("firstName")
+                && !payload.has("lastName")
+                && !payload.has("dateOfBirth")
+                && !payload.has("gender")
+                && !payload.has("title");
+        verifySetDefendantCommandInvoked(companyDetailsPredicate, companyCaseId, companyDefendantId);
+
+        final Predicate<JSONObject> pleaPredicate = payload -> payload.getJSONArray("pleas").getJSONObject(0).getString("offenceId").equals(offenceId.toString())
+                && payload.getJSONArray("pleas").getJSONObject(0).getString("defendantId").equals(companyDefendantId.toString())
+                && payload.getJSONArray("pleas").getJSONObject(0).getString("pleaType").equals("GUILTY");
+        verifySetPleaCommandInvoked(pleaPredicate, companyCaseId);
+
+        queryAndValidateActionedScanDocument(scanEnvelopeId, scanDocumentId, documentFileName, "AUTO_ACTIONED", "SJPN", SINGLE_PLEA);
+    }
+
     @Test
     public void handleGuiltyPleaWithRequestHearingDetailsUpdate() {
         final UUID submissionId = randomUUID();
@@ -1061,10 +1152,13 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
     }
 
     private ScanDocument mockDefendantFinancialMeansRequest(final String jsonPath, final String documentFileName) {
+        return mockDefendantFinancialMeansRequest(jsonPath, documentFileName, "stub-data/sjp.query.case-details.json", randomUUID(), randomUUID());
+    }
+
+    private ScanDocument mockDefendantFinancialMeansRequest(final String jsonPath, final String documentFileName, final String caseDetailsStubPath,
+                                                            final UUID caseId, final UUID defendantId) {
         final String caseUrn = "12295672";
-        final UUID caseId = randomUUID();
-        final UUID defendantId = randomUUID();
-        final JsonObject caseUrPayload = getFileContentAsJson("stub-data/sjp.query.case-details.json", ImmutableMap.<String, Object>builder()
+        final JsonObject caseUrPayload = getFileContentAsJson(caseDetailsStubPath, ImmutableMap.<String, Object>builder()
                 .put("caseUrn", caseUrn)
                 .put("caseId", caseId)
                 .put("defendantId", defendantId)

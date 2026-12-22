@@ -4,6 +4,7 @@ import static java.util.UUID.randomUUID;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 import com.google.common.collect.Lists;
@@ -131,6 +132,96 @@ public class DefendantPleaDelegateTest {
         assertThat(events.get(0), instanceOf(DefendantDetailsUpdated.class));
         assertThat(events.get(1), instanceOf(ScanDocumentFollowedUp.class));
         assertThat(events.get(2), instanceOf(PleaDetailsUpdated.class));
+    }
+
+    @Test
+    public void updateDefendantDetails_whenCompanyWithPhoneNumberOnPleaForm_shouldUpdateContactDetailsAndPlea() {
+        final Defendant company = getCompanyDefendant(ContactDetails.contactDetails().withEmail("company@example.com").build());
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber("07700900004"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(company, ACTIONED_BY).collect(Collectors.toList());
+
+        assertThat(events, hasSize(2));
+        assertThat(events.get(0), instanceOf(DefendantDetailsUpdated.class));
+        assertThat(events.get(1), instanceOf(PleaDetailsUpdated.class));
+
+        final DefendantDetailsUpdated detailsUpdated = (DefendantDetailsUpdated) events.get(0);
+        assertThat(detailsUpdated.getLegalEntityName(), is("Example Trading Ltd"));
+        assertThat(detailsUpdated.getContactDetails().getMobile(), is("07700900004"));
+        assertThat(detailsUpdated.getContactDetails().getEmail(), is("company@example.com"));
+        assertThat(detailsUpdated.getAddress(), is(company.getAddress()));
+        assertThat(detailsUpdated.getFirstName(), is(nullValue()));
+        assertThat(detailsUpdated.getLastName(), is(nullValue()));
+        assertThat(detailsUpdated.getDateOfBirth(), is(nullValue()));
+        assertThat(detailsUpdated.getGender(), is(nullValue()));
+
+        final List<DefendantPlea> defendantPleas = ((PleaDetailsUpdated) events.get(1)).getDefendantPleas();
+        assertThat(defendantPleas, hasSize(1));
+        assertThat(defendantPleas.get(0).getDefendantId(), is(company.getId()));
+    }
+
+    @Test
+    public void updateDefendantDetails_whenCompanyHasNoContactDetails_shouldNotFailAndShouldUpdatePlea() {
+        final Defendant company = getCompanyDefendant(null);
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber("07700900005"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(company, ACTIONED_BY).collect(Collectors.toList());
+
+        assertThat(events, hasSize(2));
+        final DefendantDetailsUpdated detailsUpdated = (DefendantDetailsUpdated) events.get(0);
+        assertThat(detailsUpdated.getLegalEntityName(), is("Example Trading Ltd"));
+        assertThat(detailsUpdated.getContactDetails().getMobile(), is("07700900005"));
+        assertThat(events.get(1), instanceOf(PleaDetailsUpdated.class));
+    }
+
+    @Test
+    public void updateDefendantDetails_whenIndividual_shouldNotSetLegalEntityName() {
+        final Defendant individual = getDefendant(Plea.plea().withWelshHearing(false).withOffences(singleSjpOffence()).build());
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber("07700900006"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(individual, ACTIONED_BY).collect(Collectors.toList());
+
+        final DefendantDetailsUpdated detailsUpdated = (DefendantDetailsUpdated) events.get(0);
+        assertThat(detailsUpdated.getLegalEntityName(), is(nullValue()));
+        assertThat(detailsUpdated.getFirstName(), is("firstName"));
+    }
+
+    private ScanEnvelope getScanEnvelopeWithContactNumber(final String contactNumber) {
+        final List<Offence> offences = Lists.newArrayList(Offence.offence()
+                .withId(randomUUID())
+                .withTitle("Offence title 1")
+                .withHasFinalDecision(false)
+                .withPleaValue(PleaType.GUILTY).build());
+
+        return ScanEnvelope.scanEnvelope()
+                .withZipFileName(ZIP_FILE_NAME)
+                .withAssociatedScanDocuments(Arrays.asList(ScanDocument.scanDocument()
+                        .withScanDocumentId(DOCUMENT_ID_1)
+                        .withPlea(Plea.plea()
+                                .withContactNumber(contactNumber)
+                                .withDetailsCorrect(true)
+                                .withWishToComeToCourt(false)
+                                .withWelshHearing(false)
+                                .withOffences(offences)
+                                .build())
+                        .withFileName(PDF_NAME)
+                        .build())).build();
+    }
+
+    private Defendant getCompanyDefendant(final ContactDetails contactDetails) {
+        return Defendant.defendant()
+                .withCaseId(randomUUID())
+                .withId(randomUUID())
+                .withLegalEntityName("Example Trading Ltd")
+                .withEmail(contactDetails == null ? null : contactDetails.getEmail())
+                .withAddress(Address.address()
+                        .withAddress1("1 Company Street")
+                        .withPostcode("AB1 2CD").build())
+                .withContactDetails(contactDetails)
+                .withScanEnvelopeId(randomUUID())
+                .withScanDocumentId(DOCUMENT_ID_1)
+                .withPlea(Plea.plea().withWelshHearing(false).withOffences(singleSjpOffence()).build())
+                .build();
     }
 
     private ScanEnvelope getScanEnvelopeWithSamePleaValue(final String drivingLicenceNumber) {

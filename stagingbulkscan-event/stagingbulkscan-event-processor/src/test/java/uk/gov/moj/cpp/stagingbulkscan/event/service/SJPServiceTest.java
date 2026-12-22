@@ -2,8 +2,11 @@ package uk.gov.moj.cpp.stagingbulkscan.event.service;
 
 import static java.util.UUID.randomUUID;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.notNullValue;
+import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.hamcrest.MockitoHamcrest.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -159,6 +162,96 @@ public class SJPServiceTest {
         assertThat(expectedContactDetails.containsKey("mobile"), is(false));
         assertThat(SCAN_ENVELOPE_ID, is(actualDefendantDetails.getScanEnvelopeId()));
         assertThat(SCAN_DOCUMENT_ID, is(actualDefendantDetails.getScanDocumentId()));
+    }
+
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenCompanyDefendant_shouldReadLegalEntityDetails() {
+        final JsonObject companyCaseDetails = getCompanyCaseDetails(true);
+        mockGetCaseByUrn(companyCaseDetails);
+        mockGetCaseById(companyCaseDetails);
+
+        final Defendant defendant = sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID);
+
+        final JsonObject legalEntityDetails = companyCaseDetails.getJsonObject("defendant").getJsonObject("legalEntityDetails");
+        assertThat(defendant.getCaseId(), is(CASE_ID));
+        assertThat(defendant.getId().toString(), is(companyCaseDetails.getJsonObject("defendant").getString("id")));
+        assertThat(defendant.getLegalEntityName(), is(legalEntityDetails.getString("legalEntityName")));
+        assertThat(defendant.getAddress().getAddress1(), is("1 Company Street"));
+        assertThat(defendant.getAddress().getPostcode(), is("AB1 2CD"));
+        assertThat(defendant.getContactDetails().getMobile(), is("07700900001"));
+        assertThat(defendant.getEmail(), is("company@example.com"));
+        assertThat(defendant.getFirstName(), is(nullValue()));
+        assertThat(defendant.getLastName(), is(nullValue()));
+        assertThat(defendant.getDateOfBirth(), is(nullValue()));
+        assertThat(defendant.getGender(), is(nullValue()));
+        assertThat(defendant.getTitle(), is(nullValue()));
+        assertThat(defendant.getNationalInsuranceNumber(), is(nullValue()));
+        assertThat(defendant.getScanEnvelopeId(), is(SCAN_ENVELOPE_ID));
+        assertThat(defendant.getScanDocumentId(), is(SCAN_DOCUMENT_ID));
+    }
+
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenCompanyHasNoContactDetails_shouldReturnEmptyContactDetails() {
+        final JsonObject companyCaseDetails = getCompanyCaseDetails(false);
+        mockGetCaseByUrn(companyCaseDetails);
+        mockGetCaseById(companyCaseDetails);
+
+        final Defendant defendant = sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID);
+
+        assertThat(defendant.getLegalEntityName(), is("Example Trading Ltd"));
+        assertThat(defendant.getContactDetails(), is(notNullValue()));
+        assertThat(defendant.getContactDetails().getMobile(), is(nullValue()));
+        assertThat(defendant.getEmail(), is(nullValue()));
+    }
+
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenIndividualHasNoContactDetails_shouldReturnEmptyContactDetails() {
+        final JsonObject caseDetails = getCaseWithoutContactDetails();
+        mockGetCaseByUrn(caseDetails);
+        mockGetCaseById(caseDetails);
+
+        final Defendant defendant = sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID);
+
+        assertThat(defendant.getFirstName(), is("John"));
+        assertThat(defendant.getLegalEntityName(), is(nullValue()));
+        assertThat(defendant.getContactDetails(), is(notNullValue()));
+        assertThat(defendant.getContactDetails().getMobile(), is(nullValue()));
+    }
+
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenNeitherPersonalNorLegalEntityDetails_shouldFailWithClearError() {
+        final JsonObject caseDetails = createObjectBuilder()
+                .add("id", CASE_ID.toString())
+                .add("defendant", createObjectBuilder()
+                        .add("id", randomUUID().toString())
+                        .add("offences", createArrayBuilder().build()))
+                .build();
+        mockGetCaseByUrn(caseDetails);
+        mockGetCaseById(caseDetails);
+
+        final IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID));
+
+        assertThat(exception.getMessage(), containsString("neither personalDetails nor legalEntityDetails"));
+    }
+
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenCompanyHasNoLegalEntityName_shouldFailWithClearError() {
+        final JsonObject caseDetails = createObjectBuilder()
+                .add("id", CASE_ID.toString())
+                .add("defendant", createObjectBuilder()
+                        .add("id", randomUUID().toString())
+                        .add("legalEntityDetails", createObjectBuilder()
+                                .add("address", createObjectBuilder().add("address1", "1 Company Street")))
+                        .add("offences", createArrayBuilder().build()))
+                .build();
+        mockGetCaseByUrn(caseDetails);
+        mockGetCaseById(caseDetails);
+
+        final IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID));
+
+        assertThat(exception.getMessage(), containsString("legalEntityDetails without legalEntityName"));
     }
 
     @Test
@@ -334,6 +427,53 @@ public class SJPServiceTest {
                 .add("defendant", defendantDetails)
                 .build();
 
+    }
+
+    private JsonObject getCompanyCaseDetails(final boolean withContactDetails) {
+        final JsonObject address = createObjectBuilder()
+                .add("address1", "1 Company Street")
+                .add("address2", "Business Park")
+                .add("postcode", "AB1 2CD")
+                .build();
+
+        final JsonObjectBuilder legalEntityDetailsBuilder = createObjectBuilder()
+                .add("legalEntityName", "Example Trading Ltd")
+                .add("address", address);
+
+        if (withContactDetails) {
+            legalEntityDetailsBuilder.add("contactDetails", createObjectBuilder()
+                    .add("email", "company@example.com")
+                    .add("mobile", "07700900001")
+                    .build());
+        }
+
+        final JsonObject defendantDetails = createObjectBuilder()
+                .add("id", randomUUID().toString())
+                .add("legalEntityDetails", legalEntityDetailsBuilder.build())
+                .add("offences", createArrayBuilder().build())
+                .build();
+
+        return createObjectBuilder()
+                .add("id", CASE_ID.toString())
+                .add("defendant", defendantDetails)
+                .build();
+    }
+
+    private JsonObject getCaseWithoutContactDetails() {
+        final JsonObject personalDetails = createObjectBuilder()
+                .add("firstName", "John")
+                .add("lastName", "Smith")
+                .add("gender", "Male")
+                .add("address", createObjectBuilder().add("address1", "line 1").build())
+                .build();
+
+        return createObjectBuilder()
+                .add("id", CASE_ID.toString())
+                .add("defendant", createObjectBuilder()
+                        .add("id", randomUUID().toString())
+                        .add("personalDetails", personalDetails)
+                        .add("offences", createArrayBuilder().build()))
+                .build();
     }
 
     private JsonObject getFakeCaseResults(final Map<String, String> offenceVerdicts) {

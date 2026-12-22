@@ -166,7 +166,8 @@ public class DefendantPleaDelegate implements Serializable {
                 defendantDetails.getNationalInsuranceNumber(),
                 contactDetails,
                 defendantDetails.getAddress(),
-                drivingLicenseNumber
+                drivingLicenseNumber,
+                null
         );
     }
 }
