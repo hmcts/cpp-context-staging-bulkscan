@@ -31,6 +31,8 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.BooleanUtils;
+
 public class DefendantFinancialMeansDelegate implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -113,12 +115,13 @@ public class DefendantFinancialMeansDelegate implements Serializable {
 
     private boolean processValidIncomeDetails(final Income.Builder incomeBuilder, final DocumentFinancialMeans documentFinancialMeans) {
         boolean documentFollowUpRequired = false;
-        final boolean hasIncomeFrequency = isTrue(documentFinancialMeans.getFrequencyWeekly()) ||
-                isTrue(documentFinancialMeans.getFrequencyFortnightly()) ||
-                isTrue(documentFinancialMeans.getFrequencyMonthly()) ||
-                isTrue(documentFinancialMeans.getFrequencyYearly());
+        final long incomeFrequencyCount = countIncomeFrequencies(documentFinancialMeans);
+        final boolean hasIncomeFrequency = incomeFrequencyCount > 0;
 
-        if (hasValidIncome(documentFinancialMeans) && !hasNoIncome(documentFinancialMeans)) {
+        if (incomeFrequencyCount > 1) {
+            // Conflicting pay frequencies: leave income unset (SJP keeps its existing income) and send the form for review
+            documentFollowUpRequired = true;
+        } else if (hasValidIncome(documentFinancialMeans) && !hasNoIncome(documentFinancialMeans)) {
             buildDefendantIncomeDetails(incomeBuilder, documentFinancialMeans);
         } else if (hasNoIncome(documentFinancialMeans) && !hasValidIncome(documentFinancialMeans)) {
             incomeBuilder
@@ -131,11 +134,15 @@ public class DefendantFinancialMeansDelegate implements Serializable {
         return documentFollowUpRequired;
     }
 
+    private long countIncomeFrequencies(final DocumentFinancialMeans documentFinancialMeans) {
+        return Stream.of(documentFinancialMeans.getFrequencyWeekly(), documentFinancialMeans.getFrequencyFortnightly(),
+                        documentFinancialMeans.getFrequencyMonthly(), documentFinancialMeans.getFrequencyYearly())
+                .filter(BooleanUtils::isTrue)
+                .count();
+    }
+
     private boolean hasValidIncome(final DocumentFinancialMeans documentFinancialMeans) {
-        final boolean hasIncomeFrequency = isTrue(documentFinancialMeans.getFrequencyWeekly()) ||
-                isTrue(documentFinancialMeans.getFrequencyFortnightly()) ||
-                isTrue(documentFinancialMeans.getFrequencyMonthly()) ||
-                isTrue(documentFinancialMeans.getFrequencyYearly());
+        final boolean hasIncomeFrequency = countIncomeFrequencies(documentFinancialMeans) == 1;
 
         return isNotBlank(documentFinancialMeans.getAverageIncome()) && new BigDecimal(documentFinancialMeans.getAverageIncome()).compareTo(BigDecimal.ZERO) > 0 &&
                 hasIncomeFrequency && isNotTrue(documentFinancialMeans.getNoIncome());
@@ -150,16 +157,16 @@ public class DefendantFinancialMeansDelegate implements Serializable {
 
     private void buildDefendantIncomeDetails(final Income.Builder incomeBuilder, DocumentFinancialMeans documentFinancialMeans) {
         Frequency incomeFrequency = null;
-        if (documentFinancialMeans.getFrequencyWeekly()) {
+        if (isTrue(documentFinancialMeans.getFrequencyWeekly())) {
             incomeFrequency = Frequency.WEEKLY;
         }
-        if (documentFinancialMeans.getFrequencyFortnightly()) {
+        if (isTrue(documentFinancialMeans.getFrequencyFortnightly())) {
             incomeFrequency = Frequency.FORTNIGHTLY;
         }
-        if (documentFinancialMeans.getFrequencyMonthly()) {
+        if (isTrue(documentFinancialMeans.getFrequencyMonthly())) {
             incomeFrequency = Frequency.MONTHLY;
         }
-        if (documentFinancialMeans.getFrequencyYearly()) {
+        if (isTrue(documentFinancialMeans.getFrequencyYearly())) {
             incomeFrequency = Frequency.YEARLY;
         }
         incomeBuilder

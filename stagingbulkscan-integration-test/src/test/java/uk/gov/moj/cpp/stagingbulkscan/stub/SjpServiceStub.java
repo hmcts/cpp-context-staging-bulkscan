@@ -150,6 +150,16 @@ public class SjpServiceStub {
                         .anyMatch(commandPayloadPredicate));
     }
 
+    public static void verifyFinancialMeansCommandInvoked(final Predicate<JSONObject> commandPayloadPredicate, final UUID caseId,
+                                                          final UUID defendantId) {
+        await("financial means command sent").timeout(ofMinutes(2)).until(() ->
+                findAll(postRequestedFor(urlPathEqualTo(format(SJP_ALL_FINANCIAL_MEANS_COMMAND_URL, caseId, defendantId))))
+                        .stream()
+                        .map(LoggedRequest::getBodyAsString)
+                        .map(JSONObject::new)
+                        .anyMatch(commandPayloadPredicate));
+    }
+
     public static void registerCaseResults(final UUID caseId, final UUID offenceId, final UUID offenceId_1,
                                         final String verdict1, final String verdict2) {
 

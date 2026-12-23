@@ -16,6 +16,7 @@ import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopePaylo
 import static uk.gov.justice.services.test.utils.core.random.RandomGenerator.STRING;
 import static uk.gov.justice.stagingbulkscan.domain.DocumentStatus.FOLLOW_UP;
 import static uk.gov.justice.stagingbulkscan.domain.DocumentStatus.PENDING;
+import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifyFinancialMeansCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifySetDefendantCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub.verifySetPleaCommandInvoked;
 import static uk.gov.moj.cpp.stagingbulkscan.utils.CommandUtil.actionScanDocument;
@@ -55,6 +56,7 @@ import uk.gov.moj.cpp.stagingbulkscan.query.view.response.ScanDocumentsResponse;
 import uk.gov.moj.cpp.stagingbulkscan.stub.SjpServiceStub;
 import uk.gov.moj.cpp.stagingbulkscan.utils.JsonHelper;
 
+import java.math.BigDecimal;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Map;
@@ -795,6 +797,27 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
         queryAndValidateFinancialMeansDocumentForFollowup(scanDocument.getScanEnvelopeId(), scanDocument.getId(), documentFileName);
     }
 
+    /*
+     * CIMD-4839: weekly and monthly both ticked. The form's income must not be used: SJP keeps its existing
+     * income (stubbed as 100.1 MONTHLY) and the form goes to the CTSC queue.
+     */
+    @Test
+    public void mc100WithConflictingFrequencies_shouldKeepSjpIncomeAndFollowUp() {
+        final String documentFileName = STRING.next();
+        final UUID caseId = randomUUID();
+        final UUID defendantId = randomUUID();
+
+        final ScanDocument scanDocument = mockDefendantFinancialMeansRequest("stub-data/stagingbulkscan.scan-envelope-with-financial-means-conflicting-frequencies.json",
+                documentFileName, caseId, defendantId);
+
+        queryAndValidateFinancialMeansDocumentForFollowup(scanDocument.getScanEnvelopeId(), scanDocument.getId(), documentFileName);
+        verifyFinancialMeansCommandInvoked(payload -> {
+            final JSONObject income = payload.getJSONObject("income");
+            return new BigDecimal("100.1").compareTo(income.getBigDecimal("amount")) == 0
+                    && "MONTHLY".equals(income.getString("frequency"));
+        }, caseId, defendantId);
+    }
+
     @Test
     public void handleGuiltyPleaWithRequestHearingDetailsUpdate() {
         final UUID submissionId = randomUUID();
@@ -1061,9 +1084,12 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
     }
 
     private ScanDocument mockDefendantFinancialMeansRequest(final String jsonPath, final String documentFileName) {
+        return mockDefendantFinancialMeansRequest(jsonPath, documentFileName, randomUUID(), randomUUID());
+    }
+
+    private ScanDocument mockDefendantFinancialMeansRequest(final String jsonPath, final String documentFileName,
+                                                            final UUID caseId, final UUID defendantId) {
         final String caseUrn = "12295672";
-        final UUID caseId = randomUUID();
-        final UUID defendantId = randomUUID();
         final JsonObject caseUrPayload = getFileContentAsJson("stub-data/sjp.query.case-details.json", ImmutableMap.<String, Object>builder()
                 .put("caseUrn", caseUrn)
                 .put("caseId", caseId)

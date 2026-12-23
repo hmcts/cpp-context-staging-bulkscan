@@ -6,6 +6,8 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 import uk.gov.justice.stagingbulkscan.domain.AllFinancialMeans;
@@ -354,6 +356,122 @@ public class DefendantFinancialMeansDelegateTest {
                 Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("amount", is(new BigDecimal(0)))),
                 Matchers.<DefendantFinancialMeansUpdated>hasProperty("scanDocumentId", is(SCAN_DOCUMENT_ID))
         )));
+    }
+
+    @Test
+    public void updateDefendantFinancialMeans_whenMoreThanOneFrequencyTicked_shouldNotUseIncomeAndShouldFollowUp() {
+        final DocumentFinancialMeans documentFinancialMeans = DocumentFinancialMeans.documentFinancialMeans()
+                .withAverageIncome("400")
+                .withFrequencyWeekly(true)
+                .withFrequencyFortnightly(false)
+                .withFrequencyMonthly(true)
+                .withFrequencyYearly(false)
+                .withNoIncome(false)
+                .withNiNumber(NI_NUMBER)
+                .withNameOfOrganization("")
+                .withEmployed(true)
+                .withSelfEmployed(false)
+                .withUnemployed(false)
+                .withOtherEmploymentStatus(false)
+                .build();
+
+        final List<Object> eventList = updateFinancialMeans(documentFinancialMeans);
+
+        assertThat(eventList, hasItem(allOf(
+                Matchers.instanceOf(DefendantFinancialMeansUpdated.class),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("amount", nullValue())),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("frequency", nullValue())),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("nationalInsuranceNumber", is(NI_NUMBER)),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("employment", hasProperty("status", is(EmploymentStatus.EMPLOYED))),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("scanDocumentId", is(SCAN_DOCUMENT_ID))
+        )));
+        assertThat(eventList, hasItem(allOf(
+                Matchers.instanceOf(ScanDocumentFollowedUp.class),
+                Matchers.<ScanDocumentFollowedUp>hasProperty("actionedBy", is(ACTIONED_BY)),
+                Matchers.<ScanDocumentFollowedUp>hasProperty("scanDocumentId", is(SCAN_DOCUMENT_ID))
+        )));
+    }
+
+    @Test
+    public void updateDefendantFinancialMeans_whenMoreThanOneFrequencyTickedWithNoIncome_shouldNotRecordZeroIncomeAndShouldFollowUp() {
+        final DocumentFinancialMeans documentFinancialMeans = DocumentFinancialMeans.documentFinancialMeans()
+                .withAverageIncome("")
+                .withFrequencyWeekly(false)
+                .withFrequencyFortnightly(true)
+                .withFrequencyMonthly(false)
+                .withFrequencyYearly(true)
+                .withNoIncome(true)
+                .withNameOfOrganization("")
+                .withEmployed(false)
+                .withSelfEmployed(false)
+                .withUnemployed(false)
+                .withOtherEmploymentStatus(false)
+                .build();
+
+        final List<Object> eventList = updateFinancialMeans(documentFinancialMeans);
+
+        assertThat(eventList, hasItem(allOf(
+                Matchers.instanceOf(DefendantFinancialMeansUpdated.class),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("amount", nullValue())),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("frequency", nullValue()))
+        )));
+        assertThat(eventList, hasItem(Matchers.instanceOf(ScanDocumentFollowedUp.class)));
+    }
+
+    @Test
+    public void updateDefendantFinancialMeans_whenMoreThanOneFrequencyTickedWithoutIncomeAmount_shouldFollowUp() {
+        final DocumentFinancialMeans documentFinancialMeans = DocumentFinancialMeans.documentFinancialMeans()
+                .withAverageIncome("")
+                .withFrequencyWeekly(true)
+                .withFrequencyFortnightly(null)
+                .withFrequencyMonthly(true)
+                .withFrequencyYearly(null)
+                .withNoIncome(false)
+                .withNameOfOrganization("")
+                .withEmployed(false)
+                .withSelfEmployed(false)
+                .withUnemployed(false)
+                .withOtherEmploymentStatus(false)
+                .build();
+
+        final List<Object> eventList = updateFinancialMeans(documentFinancialMeans);
+
+        assertThat(eventList, hasItem(allOf(
+                Matchers.instanceOf(DefendantFinancialMeansUpdated.class),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("amount", nullValue()))
+        )));
+        assertThat(eventList, hasItem(Matchers.instanceOf(ScanDocumentFollowedUp.class)));
+    }
+
+    @Test
+    public void updateDefendantFinancialMeans_whenOneFrequencyTickedAndOthersMissing_shouldUseIncomeWithoutFollowUp() {
+        final DocumentFinancialMeans documentFinancialMeans = DocumentFinancialMeans.documentFinancialMeans()
+                .withAverageIncome("400")
+                .withFrequencyWeekly(true)
+                .withNoIncome(false)
+                .withNameOfOrganization("")
+                .withEmployed(false)
+                .withSelfEmployed(false)
+                .withUnemployed(false)
+                .withOtherEmploymentStatus(false)
+                .build();
+
+        final List<Object> eventList = updateFinancialMeans(documentFinancialMeans);
+
+        assertThat(eventList, hasItem(allOf(
+                Matchers.instanceOf(DefendantFinancialMeansUpdated.class),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("amount", is(new BigDecimal("400")))),
+                Matchers.<DefendantFinancialMeansUpdated>hasProperty("income", hasProperty("frequency", is(Frequency.WEEKLY)))
+        )));
+        assertThat(eventList, not(hasItem(Matchers.instanceOf(ScanDocumentFollowedUp.class))));
+    }
+
+    private List<Object> updateFinancialMeans(final DocumentFinancialMeans documentFinancialMeans) {
+        stagingBulkScanAggregateMemento.registerScanEnvelope(buildPayload(documentFinancialMeans));
+        final AllFinancialMeans allFinancialMeans = AllFinancialMeans.allFinancialMeans()
+                .withScanDocumentId(SCAN_DOCUMENT_ID)
+                .build();
+        return defendantFinancialMeansDelegate.updateDefendantFinancialMeans(allFinancialMeans, ACTIONED_BY).collect(toList());
     }
 
     private ScanEnvelope buildPayload(final DocumentFinancialMeans documentFinancialMeans) {
