@@ -100,31 +100,32 @@ public class SJPService {
                         defendantPayload.getBoolean("speakWelsh", false),
                         defendantPayload.getJsonObject("disabilityNeeds")));
 
-        final Optional<JsonObject> personalDetailsPayload = getOptionalJsonObject(defendantPayload, PERSONAL_DETAILS);
-        if (personalDetailsPayload.isPresent()) {
-            withPersonalDetails(defendantBuilder, personalDetailsPayload.get());
-        } else {
-            final JsonObject legalEntityDetailsPayload = getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS)
-                    .orElseThrow(() -> new IllegalStateException(format(
-                            "SJP defendant %s on case %s has neither personalDetails nor legalEntityDetails",
-                            defendantPayload.getString("id"), caseDetailsPayload.getString("id"))));
-            if (!legalEntityDetailsPayload.containsKey(LEGAL_ENTITY_NAME) || legalEntityDetailsPayload.isNull(LEGAL_ENTITY_NAME)) {
+        // A company is identified by legalEntityDetails, even when SJP also returns personalDetails for it
+        final Optional<JsonObject> legalEntityDetailsPayload = getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS);
+        if (legalEntityDetailsPayload.isPresent()) {
+            if (!legalEntityDetailsPayload.get().containsKey(LEGAL_ENTITY_NAME) || legalEntityDetailsPayload.get().isNull(LEGAL_ENTITY_NAME)) {
                 // SJP rejects a company update without legalEntityName, so fail here with a clear cause
                 throw new IllegalStateException(format("SJP defendant %s on case %s has legalEntityDetails without legalEntityName",
                         defendantPayload.getString("id"), caseDetailsPayload.getString("id")));
             }
-            withLegalEntityDetails(defendantBuilder, legalEntityDetailsPayload);
+            withLegalEntityDetails(defendantBuilder, legalEntityDetailsPayload.get());
+        } else {
+            final JsonObject personalDetailsPayload = getOptionalJsonObject(defendantPayload, PERSONAL_DETAILS)
+                    .orElseThrow(() -> new IllegalStateException(format(
+                            "SJP defendant %s on case %s has neither personalDetails nor legalEntityDetails",
+                            defendantPayload.getString("id"), caseDetailsPayload.getString("id"))));
+            withPersonalDetails(defendantBuilder, personalDetailsPayload);
         }
 
         return defendantBuilder.build();
     }
 
     /**
-     * SJP returns a company defendant with legalEntityDetails and no personalDetails.
+     * SJP returns a company defendant with legalEntityDetails. It can also return personalDetails for a company
+     * once any of its personal columns (such as a driver number) has been set, so legalEntityDetails decides.
      */
     public static boolean isLegalEntityDefendant(final JsonObject defendantPayload) {
-        return !getOptionalJsonObject(defendantPayload, PERSONAL_DETAILS).isPresent()
-                && getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS).isPresent();
+        return getOptionalJsonObject(defendantPayload, LEGAL_ENTITY_DETAILS).isPresent();
     }
 
     private void withPersonalDetails(final Defendant.Builder defendantBuilder, final JsonObject personalDetailsPayload) {

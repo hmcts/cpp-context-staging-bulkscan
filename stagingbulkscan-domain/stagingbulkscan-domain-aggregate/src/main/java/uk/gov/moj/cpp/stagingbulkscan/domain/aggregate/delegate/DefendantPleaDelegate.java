@@ -78,13 +78,16 @@ public class DefendantPleaDelegate implements Serializable {
             streamBuilder.add(scanDocumentFollowedUp);
         }
 
+        // A company cannot hold a driving licence (PO decision), so a licence number on its plea form is ignored
+        final String drivingLicenceNumberFromForm = defendantDetails.getLegalEntityName() == null ? pleaInfo.getDrivingLicenceNumber() : null;
+
         final DefendantDetailsRequestValidator defendantDetailsRequestValidator = new DefendantDetailsRequestValidator(
                 defendantDetails.getEmail(),
                 pleaInfo.getEmailAddress(),
                 existingContactDetails.getMobile(),
                 pleaInfo.getContactNumber(),
                 defendantDetails.getDriverNumber(),
-                pleaInfo.getDrivingLicenceNumber());
+                drivingLicenceNumberFromForm);
 
 
         if (defendantDetailsRequestValidator.isDefendantDetailsUpdated()) {
