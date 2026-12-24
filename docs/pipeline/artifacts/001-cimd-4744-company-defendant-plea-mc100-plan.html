@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- claude-artifact: created=2026-12-22 project=CIMD-4744 kind=report version=2 -->
+<!-- claude-artifact: created=2026-12-22 project=CIMD-4744 kind=report version=3 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CIMD-4744 Issue 1 — company defendant plea and MC100: implementation plan</title>
@@ -100,6 +100,7 @@
       <li><b>Company MC100:</b> attach the form and do not update SJP. The supplier does not extract the company means section. The document stays auto-actioned.</li>
       <li><b>Company plea:</b> behave like an individual. Record the plea and apply any contact details from the form, such as a phone number.</li>
       <li><b>SJP contract:</b> send <code>legalEntityName</code> and <code>address</code> back exactly as SJP returned them in <code>legalEntityDetails</code>. Send first name, last name, date of birth and gender as null, so SJP raises no pending name or address change. <code>withLegalEntityName</code> already exists in the pinned SJP API (17.104.197), so no dependency change is needed.</li>
+      <li><b>v3 (PO, 2026-12-24):</b> ignore a driving licence number on a company plea form. A company cannot have one.</li>
       <li><b>Out of scope:</b> Issue 2 (conflicting MC100 frequencies) and gaps A–E. Issue 2 follows as a separate change.</li>
     </ul>
   </div>
@@ -179,18 +180,32 @@
     </div>
   </div>
 
+  <div class="phase active">
+    <div class="pin">6</div>
+    <div class="card">
+      <div class="ph-head"><h3>v3: company licence number and mixed SJP shape (TDD)</h3><span class="tag t mono">0.5d</span></div>
+      <div class="ph-desc">Cross-context check found that a licence number sent for a company is stored by SJP in its PersonalDetails columns. SJP then returns <code>personalDetails</code> as well as <code>legalEntityDetails</code>, and later scans would treat the company as a person: the plea crashes and an MC100 would send means for a company. The PO decided to ignore the licence number.</div>
+      <ul class="tasks">
+        <li><span class="box"></span><code>DefendantPleaDelegate</code>: for a company defendant, ignore the plea form's licence number. Send no <code>driverNumber</code>, raise no licence follow-up, and still record the plea and contact details.</li>
+        <li><span class="box"></span><code>SJPService</code>: when <code>legalEntityDetails</code> is present, treat the defendant as a company even if <code>personalDetails</code> is also present. <code>isLegalEntityDefendant</code> follows the same rule.</li>
+        <li><span class="box"></span>Failing unit tests first: <code>DefendantPleaDelegateTest</code> (company with licence: no driverNumber, no follow-up), <code>SJPServiceTest</code> and <code>UpdateDefendantFinancialMeansProcessorTest</code> (both shapes present: company).</li>
+        <li><span class="box"></span>IT: the company plea fixture carries a licence number, and the SJP update must not contain <code>driverNumber</code>.</li>
+      </ul>
+    </div>
+  </div>
+
   <div class="note">
     <h2>Risks</h2>
     <ul>
       <li><b>Address equality in SJP:</b> SJP compares address fields one by one. The address is passed through unchanged, and the IT checks that the address sent equals the stubbed address.</li>
       <li><b>v2 (after review):</b> a company with no <code>legalEntityName</code> now fails early with a clear error, and the processor always sends <code>contactNumber</code> (empty if unknown), because SJP's handler reads it unconditionally. A missing address is now omitted, where before it crashed; SJP treats that as an unknown address.</li>
-      <li><b>Open question for the PO:</b> a driving licence number on a company plea form still goes through the individual licence checks.</li>
+      <li><b>Resolved (v3):</b> the PO decided to ignore a driving licence number on a company plea form.</li>
       <li><b>Unknown defendant shape</b> (neither <code>personalDetails</code> nor <code>legalEntityDetails</code>): this now fails with a clear error but still goes to the DLQ. That is Gap A, a separate ticket.</li>
       <li><b>Local IT environment:</b> the ITs need cpp-developers-docker on the java-17 branch. <code>runIntegrationTests.sh</code> exits 0 even when no tests run, so the Failsafe counts must be checked.</li>
     </ul>
   </div>
 
-  <footer>CIMD-4744 · ISSUE 1 · IMPLEMENTATION PLAN v2 · CPP-CONTEXT-STAGING-BULKSCAN ONLY</footer>
+  <footer>CIMD-4744 · ISSUE 1 · IMPLEMENTATION PLAN v3 · CPP-CONTEXT-STAGING-BULKSCAN ONLY</footer>
 </div>
 </body>
 </html>

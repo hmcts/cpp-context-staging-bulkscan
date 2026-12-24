@@ -141,6 +141,27 @@ public class UpdateDefendantFinancialMeansProcessorTest {
     }
 
     @Test
+    public void defendantFinancialMeansUpdateRequested_whenCompanyAlsoHasPersonalDetails_shouldNotUpdateFinancialMeans() {
+        final UUID scanEnvelopeId = UUID.randomUUID();
+        final UUID scanDocumentId = UUID.randomUUID();
+        final String caseUrn = "TVL12344569";
+        final DefendantFinancialMeansUpdateRequested updateRequested = new DefendantFinancialMeansUpdateRequested(scanEnvelopeId, scanDocumentId, caseUrn);
+        final JsonEnvelope event = envelopeFrom(metadataWithRandomUUID(DefendantFinancialMeansUpdateRequested.EVENT_NAME),
+                this.objectToJsonObjectConverter.convert(updateRequested));
+        final JsonObject companyCaseJson = createObjectBuilder().add("id", UUID.randomUUID().toString())
+                .add("defendant", createObjectBuilder().add("id", UUID.randomUUID().toString())
+                        .add("personalDetails", createObjectBuilder().add("driverNumber", "RAMAS808090P99GW").build())
+                        .add("legalEntityDetails", createObjectBuilder().add("legalEntityName", "Example Trading Ltd").build())
+                ).build();
+        when(sjpService.getCaseDetails(caseUrn, event)).thenReturn(companyCaseJson);
+
+        updateDefendantFinancialMeansProcessor.defendantFinancialMeansUpdateRequested(event);
+
+        verify(this.sender, never()).send(any());
+        verify(this.sjpService, never()).getDefendantFinancialMeans(any(), any());
+    }
+
+    @Test
     public void shouldHandleSjpFinancialMeansUpdatedCommand() {
         final UUID scanDocumentId = UUID.randomUUID();
         final UUID caseId = UUID.randomUUID();

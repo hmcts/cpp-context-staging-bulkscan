@@ -864,7 +864,8 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
         assertThat(publicEventConsumer.retrieveMessage().isPresent(), is(true));
         assertThat(privateEventConsumer.retrieveMessage().isPresent(), is(true));
 
-        // Company name and address go back exactly as SJP holds them; only the contact details from the plea form change
+        // Company name and address go back exactly as SJP holds them; only the contact details from the plea form change.
+        // The licence number on the form is ignored, because a company cannot hold a driving licence (PO decision).
         final Predicate<JSONObject> companyDetailsPredicate = payload -> payload.getString("legalEntityName").equals("Example Trading Ltd")
                 && payload.getJSONObject("address").getString("address1").equals("1 Company Street")
                 && payload.getJSONObject("address").getString("address2").equals("Business Park")
@@ -875,7 +876,8 @@ public class StagingBulkScanRegisterIT extends BaseIntegrationTest {
                 && !payload.has("lastName")
                 && !payload.has("dateOfBirth")
                 && !payload.has("gender")
-                && !payload.has("title");
+                && !payload.has("title")
+                && !payload.has("driverNumber");
         verifySetDefendantCommandInvoked(companyDetailsPredicate, companyCaseId, companyDefendantId);
 
         final Predicate<JSONObject> pleaPredicate = payload -> payload.getJSONArray("pleas").getJSONObject(0).getString("offenceId").equals(offenceId.toString())

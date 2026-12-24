@@ -174,6 +174,43 @@ public class DefendantPleaDelegateTest {
         assertThat(events.get(1), instanceOf(PleaDetailsUpdated.class));
     }
 
+    // PO decision: a company cannot hold a driving licence, so a licence number on its plea form is ignored
+    @Test
+    public void updateDefendantDetails_whenCompanyWithDrivingLicenceOnPleaForm_shouldIgnoreLicenceAndUpdateContactDetailsAndPlea() {
+        final Defendant company = getCompanyDefendant(null);
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber("07700900007", "RAMAS808090P99GW"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(company, ACTIONED_BY).collect(Collectors.toList());
+
+        assertThat(events, hasSize(2));
+        final DefendantDetailsUpdated detailsUpdated = (DefendantDetailsUpdated) events.get(0);
+        assertThat(detailsUpdated.getContactDetails().getMobile(), is("07700900007"));
+        assertThat(detailsUpdated.getDriverNumber(), is(nullValue()));
+        assertThat(events.get(1), instanceOf(PleaDetailsUpdated.class));
+    }
+
+    @Test
+    public void updateDefendantDetails_whenCompanyWithOnlyDrivingLicenceOnPleaForm_shouldNotUpdateDefendantDetails() {
+        final Defendant company = getCompanyDefendant(null);
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber(null, "RAMAS808090P99GW"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(company, ACTIONED_BY).collect(Collectors.toList());
+
+        assertThat(events, hasSize(1));
+        assertThat(events.get(0), instanceOf(PleaDetailsUpdated.class));
+    }
+
+    @Test
+    public void updateDefendantDetails_whenCompanyWithInvalidDrivingLicenceOnPleaForm_shouldNotFollowUp() {
+        final Defendant company = getCompanyDefendant(null);
+        stagingBulkScanAggregateMemento.registerScanEnvelope(getScanEnvelopeWithContactNumber(null, "NOT-A-LICENCE"));
+
+        final List<Object> events = defendantPleaDelegate.updateDefendantDetails(company, ACTIONED_BY).collect(Collectors.toList());
+
+        assertThat(events, hasSize(1));
+        assertThat(events.get(0), instanceOf(PleaDetailsUpdated.class));
+    }
+
     @Test
     public void updateDefendantDetails_whenIndividual_shouldNotSetLegalEntityName() {
         final Defendant individual = getDefendant(Plea.plea().withWelshHearing(false).withOffences(singleSjpOffence()).build());
@@ -187,6 +224,10 @@ public class DefendantPleaDelegateTest {
     }
 
     private ScanEnvelope getScanEnvelopeWithContactNumber(final String contactNumber) {
+        return getScanEnvelopeWithContactNumber(contactNumber, null);
+    }
+
+    private ScanEnvelope getScanEnvelopeWithContactNumber(final String contactNumber, final String drivingLicenceNumber) {
         final List<Offence> offences = Lists.newArrayList(Offence.offence()
                 .withId(randomUUID())
                 .withTitle("Offence title 1")
@@ -199,6 +240,7 @@ public class DefendantPleaDelegateTest {
                         .withScanDocumentId(DOCUMENT_ID_1)
                         .withPlea(Plea.plea()
                                 .withContactNumber(contactNumber)
+                                .withDrivingLicenceNumber(drivingLicenceNumber)
                                 .withDetailsCorrect(true)
                                 .withWishToComeToCourt(false)
                                 .withWelshHearing(false)

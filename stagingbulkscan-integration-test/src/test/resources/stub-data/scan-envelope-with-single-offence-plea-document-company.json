@@ -35,6 +35,7 @@
         "emailAddress": "jsmith@email.com",
         "detailsCorrect": true,
         "contactNumber": "07901111111",
+        "drivingLicenceNumber": "RAMAA858080R98GR",
         "wishToComeToCourt": ${wishToComeToCourt}
       }
     }

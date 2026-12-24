@@ -190,6 +190,29 @@ public class SJPServiceTest {
         assertThat(defendant.getScanDocumentId(), is(SCAN_DOCUMENT_ID));
     }
 
+    // SJP returns personalDetails for a company once any of its personal columns (e.g. driver number) is set
+    @Test
+    public void getDefendantDetailsByCaseUrn_whenCompanyAlsoHasPersonalDetails_shouldReadLegalEntityDetails() {
+        final JsonObject companyCaseDetails = getCompanyCaseDetails(true, true);
+        mockGetCaseByUrn(companyCaseDetails);
+        mockGetCaseById(companyCaseDetails);
+
+        final Defendant defendant = sjpService.getDefendantDetailsByCaseUrn(STRING.next(), envelope, SCAN_ENVELOPE_ID, SCAN_DOCUMENT_ID);
+
+        assertThat(defendant.getLegalEntityName(), is("Example Trading Ltd"));
+        assertThat(defendant.getFirstName(), is(nullValue()));
+        assertThat(defendant.getDriverNumber(), is(nullValue()));
+        assertThat(defendant.getAddress().getAddress1(), is("1 Company Street"));
+        assertThat(defendant.getContactDetails().getMobile(), is("07700900001"));
+    }
+
+    @Test
+    public void isLegalEntityDefendant_whenCompanyAlsoHasPersonalDetails_shouldBeTrue() {
+        final JsonObject defendant = getCompanyCaseDetails(true, true).getJsonObject("defendant");
+
+        assertThat(SJPService.isLegalEntityDefendant(defendant), is(true));
+    }
+
     @Test
     public void getDefendantDetailsByCaseUrn_whenCompanyHasNoContactDetails_shouldReturnEmptyContactDetails() {
         final JsonObject companyCaseDetails = getCompanyCaseDetails(false);
@@ -430,6 +453,10 @@ public class SJPServiceTest {
     }
 
     private JsonObject getCompanyCaseDetails(final boolean withContactDetails) {
+        return getCompanyCaseDetails(withContactDetails, false);
+    }
+
+    private JsonObject getCompanyCaseDetails(final boolean withContactDetails, final boolean withStrayPersonalDetails) {
         final JsonObject address = createObjectBuilder()
                 .add("address1", "1 Company Street")
                 .add("address2", "Business Park")
@@ -447,15 +474,20 @@ public class SJPServiceTest {
                     .build());
         }
 
-        final JsonObject defendantDetails = createObjectBuilder()
+        final JsonObjectBuilder defendantDetailsBuilder = createObjectBuilder()
                 .add("id", randomUUID().toString())
                 .add("legalEntityDetails", legalEntityDetailsBuilder.build())
-                .add("offences", createArrayBuilder().build())
-                .build();
+                .add("offences", createArrayBuilder().build());
+
+        if (withStrayPersonalDetails) {
+            defendantDetailsBuilder.add("personalDetails", createObjectBuilder()
+                    .add("driverNumber", "RAMAS808090P99GW")
+                    .build());
+        }
 
         return createObjectBuilder()
                 .add("id", CASE_ID.toString())
-                .add("defendant", defendantDetails)
+                .add("defendant", defendantDetailsBuilder.build())
                 .build();
     }
 
