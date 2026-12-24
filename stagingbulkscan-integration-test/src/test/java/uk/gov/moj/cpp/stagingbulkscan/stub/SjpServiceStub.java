@@ -150,6 +150,14 @@ public class SjpServiceStub {
                         .anyMatch(commandPayloadPredicate));
     }
 
+    public static void verifyNoFinancialMeansOrNiNumberCommandInvoked(final UUID caseId, final UUID defendantId) {
+        await("no financial means or NI number command sent")
+                .during(Duration.ofSeconds(5))
+                .atMost(Duration.ofSeconds(15))
+                .until(() -> findAll(postRequestedFor(urlPathEqualTo(format(SJP_ALL_FINANCIAL_MEANS_COMMAND_URL, caseId, defendantId)))).isEmpty()
+                        && findAll(postRequestedFor(urlPathEqualTo(format(SJP_NI_NUMBER_COMMAND_URL, caseId, defendantId)))).isEmpty());
+    }
+
     public static void registerCaseResults(final UUID caseId, final UUID offenceId, final UUID offenceId_1,
                                         final String verdict1, final String verdict2) {
 

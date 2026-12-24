@@ -47,6 +47,8 @@ public class DefendantDetailsUpdated implements Serializable {
 
     private final String driverNumber;
 
+    private final String legalEntityName;
+
     @JsonCreator
     public DefendantDetailsUpdated(
             final UUID scanDocumentId,
@@ -62,7 +64,8 @@ public class DefendantDetailsUpdated implements Serializable {
             @JsonProperty("nationalInsuranceNumber") final String nationalInsuranceNumber,
             @JsonProperty("contactDetails") final ContactDetails contactDetails,
             @JsonProperty("address") final Address address,
-            @JsonProperty("driverNumber") final String driverNumber) {
+            @JsonProperty("driverNumber") final String driverNumber,
+            @JsonProperty("legalEntityName") final String legalEntityName) {
         this.address = address;
         this.caseId = caseId;
         this.contactDetails = contactDetails;
@@ -77,6 +80,7 @@ public class DefendantDetailsUpdated implements Serializable {
         this.scanEnvelopeId = scanEnvelopeId;
         this.title = title;
         this.driverNumber = driverNumber;
+        this.legalEntityName = legalEntityName;
     }
 
     public UUID getId() {
@@ -135,6 +139,10 @@ public class DefendantDetailsUpdated implements Serializable {
         return driverNumber;
     }
 
+    public String getLegalEntityName() {
+        return legalEntityName;
+    }
+
     public static final class Builder {
 
         private Address address;
@@ -164,6 +172,8 @@ public class DefendantDetailsUpdated implements Serializable {
         private Title title;
 
         private String driverNumber;
+
+        private String legalEntityName;
 
         public DefendantDetailsUpdated.Builder withCaseId(final UUID caseId) {
             this.caseId = caseId;
@@ -236,11 +246,16 @@ public class DefendantDetailsUpdated implements Serializable {
             return this;
         }
 
+        public DefendantDetailsUpdated.Builder withLegalEntityName(final String legalEntityName) {
+            this.legalEntityName = legalEntityName;
+            return this;
+        }
+
 
         public DefendantDetailsUpdated build() {
             return new DefendantDetailsUpdated(this.scanDocumentId, this.caseId, this.scanEnvelopeId, this.id,
                     this.title, this.firstName, this.lastName, this.dateOfBirth, this.gender, this.email,
-                    this.nationalInsuranceNumber, this.contactDetails, this.address, this.driverNumber);
+                    this.nationalInsuranceNumber, this.contactDetails, this.address, this.driverNumber, this.legalEntityName);
         }
     }
 }

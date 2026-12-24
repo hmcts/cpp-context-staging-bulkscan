@@ -132,6 +132,93 @@ public class DefendantDetailsEventProcessorTest {
     }
 
     @Test
+    public void updateDefendantAdditionalDetails_whenCompanyDefendant_shouldSendLegalEntityNameAndNoPersonFields() {
+        final UUID caseId = UUID.randomUUID();
+        final UUID defendantId = UUID.randomUUID();
+
+        final ContactDetails contactDetails = ContactDetails.contactDetails()
+                .withEmail("company@example.com")
+                .withMobile("07700900002")
+                .build();
+        final Address address = Address.address().withAddress1("1 Company Street").withPostcode("AB1 2CD").build();
+
+        final DefendantDetailsUpdated companyDetailsUpdated = new DefendantDetailsUpdated.Builder()
+                .withScanDocumentId(UUID.randomUUID())
+                .withCaseId(caseId)
+                .withScanEnvelopeId(UUID.randomUUID())
+                .withId(defendantId)
+                .withLegalEntityName("Example Trading Ltd")
+                .withEmail("company@example.com")
+                .withContactDetails(contactDetails)
+                .withAddress(address)
+                .build();
+        final JsonEnvelope event = envelopeFrom(metadataWithRandomUUID(DEFENDANT_DETAILS_UPDATED_EVENT),
+                this.objectToJsonObjectConverter.convert(companyDetailsUpdated));
+
+        defendantDetailsEventProcessor.updateDefendantAdditionalDetails(event);
+
+        verify(this.sender, times(1)).send(this.envelopeArgumentCaptor.capture());
+        assertThat(this.envelopeArgumentCaptor.getValue().metadata().name(), is("sjp.update-defendant-details"));
+        final JsonObject payload = (JsonObject) this.envelopeArgumentCaptor.getValue().payload();
+        assertThat(payload.getString("legalEntityName"), is("Example Trading Ltd"));
+        assertThat(payload.getString("caseId"), is(caseId.toString()));
+        assertThat(payload.getString("defendantId"), is(defendantId.toString()));
+        assertThat(payload.getJsonObject("address").getString("address1"), is("1 Company Street"));
+        assertThat(payload.getJsonObject("address").getString("postcode"), is("AB1 2CD"));
+        assertThat(payload.getJsonObject("contactNumber").getString("mobile"), is("07700900002"));
+        assertThat(payload.containsKey("firstName"), is(false));
+        assertThat(payload.containsKey("lastName"), is(false));
+        assertThat(payload.containsKey("dateOfBirth"), is(false));
+        assertThat(payload.containsKey("gender"), is(false));
+        assertThat(payload.containsKey("title"), is(false));
+    }
+
+    @Test
+    public void updateDefendantAdditionalDetails_whenIndividualDefendant_shouldNotSendLegalEntityName() {
+        final DefendantDetailsUpdated individualDetailsUpdated = new DefendantDetailsUpdated.Builder()
+                .withScanDocumentId(UUID.randomUUID())
+                .withCaseId(UUID.randomUUID())
+                .withScanEnvelopeId(UUID.randomUUID())
+                .withId(UUID.randomUUID())
+                .withFirstName("john").withLastName("Smith")
+                .withGender(Gender.MALE)
+                .withContactDetails(ContactDetails.contactDetails().withMobile("07700900003").build())
+                .withAddress(Address.address().withAddress1("line 1").build())
+                .build();
+        final JsonEnvelope event = envelopeFrom(metadataWithRandomUUID(DEFENDANT_DETAILS_UPDATED_EVENT),
+                this.objectToJsonObjectConverter.convert(individualDetailsUpdated));
+
+        defendantDetailsEventProcessor.updateDefendantAdditionalDetails(event);
+
+        verify(this.sender, times(1)).send(this.envelopeArgumentCaptor.capture());
+        final JsonObject payload = (JsonObject) this.envelopeArgumentCaptor.getValue().payload();
+        assertThat(payload.containsKey("legalEntityName"), is(false));
+        assertThat(payload.getString("firstName"), is("john"));
+        assertThat(payload.getString("gender"), is("Male"));
+    }
+
+    @Test
+    public void updateDefendantAdditionalDetails_whenNoContactDetails_shouldSendEmptyContactNumber() {
+        final DefendantDetailsUpdated withoutContactDetails = new DefendantDetailsUpdated.Builder()
+                .withScanDocumentId(UUID.randomUUID())
+                .withCaseId(UUID.randomUUID())
+                .withScanEnvelopeId(UUID.randomUUID())
+                .withId(UUID.randomUUID())
+                .withLegalEntityName("Example Trading Ltd")
+                .withAddress(Address.address().withAddress1("1 Company Street").build())
+                .build();
+        final JsonEnvelope event = envelopeFrom(metadataWithRandomUUID(DEFENDANT_DETAILS_UPDATED_EVENT),
+                this.objectToJsonObjectConverter.convert(withoutContactDetails));
+
+        defendantDetailsEventProcessor.updateDefendantAdditionalDetails(event);
+
+        verify(this.sender, times(1)).send(this.envelopeArgumentCaptor.capture());
+        final JsonObject payload = (JsonObject) this.envelopeArgumentCaptor.getValue().payload();
+        // SJP's UpdateDefendantDetailsHandler reads contactNumber unconditionally
+        assertThat(payload.containsKey("contactNumber"), is(true));
+    }
+
+    @Test
     public void shouldHandleDefendantPleaUpdateCommand() {
         final UUID caseId = UUID.randomUUID();
         final UUID offenceId = UUID.randomUUID();

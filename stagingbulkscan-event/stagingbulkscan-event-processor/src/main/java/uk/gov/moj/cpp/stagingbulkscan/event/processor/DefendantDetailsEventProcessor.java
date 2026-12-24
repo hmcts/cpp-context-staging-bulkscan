@@ -83,7 +83,9 @@ public class DefendantDetailsEventProcessor {
 
         final ContactDetails contactDetailsApi = getContactDetails(defendantDetails);
 
-        final Gender genderApi = Gender.valueFor(defendantDetails.getGender().toString()).orElse(null);
+        final Gender genderApi = ofNullable(defendantDetails.getGender())
+                .flatMap(gender -> Gender.valueFor(gender.toString()))
+                .orElse(null);
 
         final UpdateDefendantDetailsApi defendantDetailsToUpdate = UpdateDefendantDetailsApi.updateDefendantDetailsApi()
                 .withAddress(addressApi)
@@ -96,6 +98,7 @@ public class DefendantDetailsEventProcessor {
                 .withNationalInsuranceNumber(defendantDetails.getNationalInsuranceNumber())
                 .withTitle(ofNullable(defendantDetails.getTitle()).map(Title::toString).orElse(null))
                 .withDriverNumber(defendantDetails.getDriverNumber())
+                .withLegalEntityName(defendantDetails.getLegalEntityName())
                 .build();
 
         final JsonObject defendantPayload = this.objectToJsonObjectConverter.convert(defendantDetailsToUpdate);
@@ -130,7 +133,7 @@ public class DefendantDetailsEventProcessor {
                 .withPostcode(address.getPostcode())
                 .build();
 
-        return addressMapper.apply(defendantDetails.getAddress());
+        return ofNullable(defendantDetails.getAddress()).map(addressMapper).orElse(null);
     }
 
     private ContactDetails getContactDetails(final DefendantDetailsUpdated defendantDetails) {
@@ -142,6 +145,8 @@ public class DefendantDetailsEventProcessor {
                 .withMobile(contactDetails.getMobile())
                 .build();
 
-        return contactDetailsMapper.apply(defendantDetails.getContactDetails());
+        // SJP's update handler reads contactNumber unconditionally, so never omit it
+        return ofNullable(defendantDetails.getContactDetails()).map(contactDetailsMapper)
+                .orElseGet(() -> ContactDetails.contactDetails().build());
     }
 }
